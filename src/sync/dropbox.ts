@@ -244,6 +244,19 @@ async function dbxFetch(url: string, opts: RequestInit): Promise<Response> {
   return res
 }
 
+/**
+ * Value for the `Dropbox-API-Arg` header. HTTP headers only carry ASCII, while
+ * a path may hold anything (a conflict copy is named after the Dropbox
+ * account), so non-ASCII is escaped as \uXXXX — Dropbox's "HTTP header safe
+ * JSON". Unescaped, `fetch` throws and the write never happens.
+ */
+function headerSafeJson(value: unknown): string {
+  return JSON.stringify(value).replace(
+    /[\u007f-\uffff]/g,
+    (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'),
+  )
+}
+
 // ---------- account info ----------
 async function fetchAccountInfo(): Promise<{ email?: string; name?: string } | null> {
   const res = await dbxFetch('https://api.dropboxapi.com/2/users/get_current_account', {
@@ -269,7 +282,7 @@ async function fetchAccountInfo(): Promise<{ email?: string; name?: string } | n
 async function mergeFromRemote(): Promise<{ needsPush: boolean }> {
   const res = await dbxFetch('https://content.dropboxapi.com/2/files/download', {
     method: 'POST',
-    headers: { 'Dropbox-API-Arg': JSON.stringify({ path: FILE_PATH }) },
+    headers: { 'Dropbox-API-Arg': headerSafeJson({ path: FILE_PATH }) },
   })
   if (res.status === 409) {
     // path/not_found — first sync. Create the file from local data.
@@ -383,7 +396,7 @@ async function doPush(): Promise<void> {
       const res = await dbxFetch('https://content.dropboxapi.com/2/files/upload', {
         method: 'POST',
         headers: {
-          'Dropbox-API-Arg': JSON.stringify({ path: FILE_PATH, mode, mute: true }),
+          'Dropbox-API-Arg': headerSafeJson({ path: FILE_PATH, mode, mute: true }),
           'Content-Type': 'application/octet-stream',
         },
         body: JSON.stringify(snapshotPayload()),
@@ -422,7 +435,7 @@ async function flushConflictCopies(): Promise<void> {
   await dbxFetch('https://content.dropboxapi.com/2/files/upload', {
     method: 'POST',
     headers: {
-      'Dropbox-API-Arg': JSON.stringify({ path, mode: 'add', autorename: true, mute: true }),
+      'Dropbox-API-Arg': headerSafeJson({ path, mode: 'add', autorename: true, mute: true }),
       'Content-Type': 'application/octet-stream',
     },
     body: JSON.stringify(copy),

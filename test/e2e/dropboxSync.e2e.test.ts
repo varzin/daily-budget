@@ -14,7 +14,7 @@
  *   Layer 2 — Per-entity merge + delete tombstones (kills silent data loss)
  *   Layer 3 — Conflict-copy as a safety net        (never throw away a loser)
  */
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FakeDropbox } from '../helpers/fakeDropbox'
 import {
   cat,
@@ -236,6 +236,28 @@ describe('Layer 3 — conflict-copy', () => {
     // Local converges on whatever the primary file kept.
     expect(liveCategories(device.readLocal()).get('a')?.budget).toBe(primaryBudget)
   })
+
+  it.each(['Сергей', 'José', '山田 😀'])(
+    'saves the conflict copy when the Dropbox account name is non-ASCII (%s)',
+    async (name) => {
+      // The account name ends up in the copy's path, and the path travels in an
+      // HTTP header, which only carries ASCII.
+      dbx.account.name.display_name = name
+      await device.sync.initSync()
+      await vi.waitFor(() => expect(device.sync.getSyncStatus().account?.name).toBe(name))
+
+      device.seedLocal(doc({ categories: [cat('a', { name: 'A', budget: 100, updatedAt: T1 })], updatedAt: T1 }))
+      seedRemote(doc({ categories: [cat('a', { name: 'A', budget: 200, updatedAt: T1 })], updatedAt: T1 }))
+
+      await device.sync.syncNow()
+
+      expect(device.sync.getSyncStatus().lastError).toBeNull()
+      const copies = dbx.conflictCopies()
+      expect(copies.length).toBe(1)
+      expect(copies[0]!.path).toContain(`(conflict ${name} `)
+      expect(dbx.apiArgHeaders.every((h) => /^[\x20-\x7e]*$/.test(h))).toBe(true)
+    },
+  )
 
   it('does NOT create a conflict copy for a clean (non-colliding) merge', async () => {
     device.seedLocal(doc({ categories: [cat('a', { budget: 11, updatedAt: T1 })], updatedAt: T1 }))
