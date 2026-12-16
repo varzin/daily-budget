@@ -44,6 +44,8 @@ export class FakeDropbox {
   readonly files = new Map<string, StoredFile>()
   /** every upload attempt, in order — lets tests assert the CAS protocol. */
   readonly uploads: UploadRecord[] = []
+  /** raw `Dropbox-API-Arg` header values, exactly as the client sent them. */
+  readonly apiArgHeaders: string[] = []
 
   private revCounter = 0
   private clock = 1_000
@@ -207,6 +209,7 @@ export class FakeDropbox {
   } {
     const headers = new Headers(init?.headers)
     const raw = headers.get('Dropbox-API-Arg')
+    if (raw) this.apiArgHeaders.push(raw)
     return raw ? JSON.parse(raw) : { path: '' }
   }
 
